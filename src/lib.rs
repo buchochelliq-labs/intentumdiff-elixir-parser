@@ -242,7 +242,8 @@ fn convert(
             )
         })
         .collect();
-    if !is_semantic(&node.node_type) && children.is_empty() {
+    // An error stays, so that the host can mark it and does not take the file for fully read.
+    if !is_semantic(&node.node_type) && node.node_type != "ERROR" && children.is_empty() {
         return None;
     }
 
@@ -524,6 +525,22 @@ mod tests {
     fn process_impl_whitespace_returns_valid_json() {
         let out = process_impl("   \n  ");
         t::assert_valid_json(&out, "process(whitespace)");
+    }
+
+    /// What the grammar could not read is in the tree. A file with an error looked fully read.
+    #[test]
+    fn an_error_stays_in_the_tree() {
+        fn errors(node: &serde_json::Value) -> usize {
+            let children = node["children"].as_array().into_iter().flatten();
+            usize::from(node["node_type"] == "ERROR") + children.map(errors).sum::<usize>()
+        }
+        let count = |source: &str| {
+            let tree: serde_json::Value = serde_json::from_str(&process_impl(source)).unwrap();
+            assert!(tree.get("error").is_none(), "{source:?}: {tree}");
+            errors(&tree)
+        };
+        assert_eq!(count("defmodule A do\n  def f(x) do\n    y = x + 1\n    y\n  end\nend\n"), 0);
+        assert!(count("defmodule A do\n  def f(x) do\n    y = = x\n    y\n  end\nend\n") > 0);
     }
 
     #[test]
